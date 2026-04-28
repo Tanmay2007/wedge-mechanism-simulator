@@ -1,410 +1,357 @@
-/* ═══════════════════════════════════════════════════════════
-   Wedge Mechanism Simulator — script.js
-   Three.js r128 | No build step required
-═══════════════════════════════════════════════════════════ */
-
+/* ═══════════════════════════════════════════════════════
+   WedgeSim v1.0 — Three.js Simulation Engine
+   Three.js r128 + OrbitControls (CDN)
+═══════════════════════════════════════════════════════ */
 'use strict';
 
-/* ── 1. DOM references ─────────────────────────────────── */
-const viewerEl        = document.getElementById('viewer');
+/* ── DOM refs ────────────────────────────────────────── */
+const viewerEl  = document.getElementById('viewer');
+const slForce   = document.getElementById('sl-force');
+const slAngle   = document.getElementById('sl-angle');
+const slMu      = document.getElementById('sl-mu');
+const dispForce = document.getElementById('disp-force');
+const dispAngle = document.getElementById('disp-angle');
+const dispMu    = document.getElementById('disp-mu');
+const btnReset  = document.getElementById('btn-reset');
 
-const forceSlider     = document.getElementById('force-slider');
-const angleSlider     = document.getElementById('angle-slider');
-const frictionSlider  = document.getElementById('friction-slider');
+/* metrics strip */
+const mP    = document.getElementById('m-P');
+const mA    = document.getElementById('m-alpha');
+const mMA   = document.getElementById('m-MA');
+const mQ    = document.getElementById('m-Q');
+const mEff  = document.getElementById('m-eff');
 
-const forceDisplay    = document.getElementById('force-display');
-const angleDisplay    = document.getElementById('angle-display');
-const frictionDisplay = document.getElementById('friction-display');
+/* ── Helpers ────────────────────────────────────────── */
+const isMobile = () => window.innerWidth <= 768;
 
-const overlayForce    = document.getElementById('overlay-force');
-const overlayAngle    = document.getElementById('overlay-angle');
-const maValue         = document.getElementById('ma-value');
+/* ── Simulation state ────────────────────────────────── */
+const S = { force: 0, angle: 15, mu: 0.10 };
 
-const metricMA        = document.getElementById('metric-ma');
-const metricOutput    = document.getElementById('metric-output');
-const metricEff       = document.getElementById('metric-eff');
+/* ── Wedge constants ─────────────────────────────────── */
+const WEDGE_L   = 6.0;   // length along X
+const WEDGE_D   = 3.5;   // depth along Z
+const PLATFORM_TOP = 0.18;
+const BLOCK_H   = 1.0;
+const MAX_PUSH  = 2.4;   // max wedge travel (X)
 
-/* ── 2. Simulation state ───────────────────────────────── */
-const state = {
-  force:    0,      // N  — input force P
-  angle:    15,     // °  — wedge half-angle α
-  friction: 0.10,   // μ  — friction coefficient
-};
+/* ── Scene ───────────────────────────────────────────── */
+const scene = new THREE.Scene();
+scene.fog   = new THREE.FogExp2(0x020b18, 0.04);
 
-/* ── 3. Scene setup ────────────────────────────────────── */
-const scene    = new THREE.Scene();
-scene.background = null; // transparent so CSS gradient shows
+const W = viewerEl.clientWidth  || 900;
+const H = viewerEl.clientHeight || 500;
 
-const WIDTH  = viewerEl.clientWidth  || 800;
-const HEIGHT = viewerEl.clientHeight || 500;
+const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 200);
 
-const camera = new THREE.PerspectiveCamera(45, WIDTH / HEIGHT, 0.1, 1000);
-camera.position.set(6, 4, 8);
-camera.lookAt(0, 0, 0);
+/* Set camera position based on screen size */
+function setCameraForViewport() {
+  if (isMobile()) {
+    camera.position.set(4, 4, 8);   // closer, higher for portrait
+  } else {
+    camera.position.set(7, 5, 10);  // standard desktop view
+  }
+  camera.lookAt(0, 1, 0);
+}
+setCameraForViewport();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setSize(WIDTH, HEIGHT);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(W, H);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x000000, 0);
 viewerEl.appendChild(renderer.domElement);
 
-/* ── 4. Lighting ───────────────────────────────────────── */
+/* ── OrbitControls ───────────────────────────────────── */
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping    = true;
+controls.dampingFactor    = 0.08;
+controls.minDistance      = isMobile() ? 5 : 4;
+controls.maxDistance      = isMobile() ? 18 : 25;
+controls.maxPolarAngle    = Math.PI * 0.52;
+controls.target.set(0, 1, 0);
+/* Reduce zoom speed on touch to prevent accidental zoom */
+controls.zoomSpeed        = isMobile() ? 0.5 : 1.0;
+controls.rotateSpeed      = isMobile() ? 0.6 : 1.0;
+controls.update();
 
-// Ambient — soft fill
-const ambient = new THREE.AmbientLight(0x0a1a2a, 1.5);
-scene.add(ambient);
+/* ── Lighting ────────────────────────────────────────── */
+scene.add(new THREE.AmbientLight(0x102030, 2.0));
 
-// Directional — main key light with shadows
-const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
-dirLight.position.set(8, 12, 6);
-dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(1024, 1024);
-dirLight.shadow.camera.near = 0.5;
-dirLight.shadow.camera.far  = 50;
-scene.add(dirLight);
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(8, 14, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far  = 60;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -12;
+sun.shadow.camera.right = sun.shadow.camera.top   =  12;
+scene.add(sun);
 
-// Cyan rim light
-const rimLight = new THREE.PointLight(0x00e6ff, 1.2, 30);
-rimLight.position.set(-6, 4, -4);
+const rimLight = new THREE.PointLight(0x00e6ff, 2.0, 20);
+rimLight.position.set(-5, 6, -3);
 scene.add(rimLight);
 
-// Warm fill from below
-const fillLight = new THREE.PointLight(0x004466, 0.8, 20);
-fillLight.position.set(0, -3, 4);
-scene.add(fillLight);
+const underGlow = new THREE.PointLight(0x003a55, 1.5, 10);
+underGlow.position.set(0, -0.5, 0);
+scene.add(underGlow);
 
-/* ── 5. Grid / ground plane ────────────────────────────── */
-const gridHelper = new THREE.GridHelper(20, 30, 0x003344, 0x002233);
-gridHelper.position.y = -1.5;
+/* ── Ground grid ─────────────────────────────────────── */
+const gridHelper = new THREE.GridHelper(24, 32, 0x003344, 0x001f2e);
+gridHelper.position.y = -0.01;
 scene.add(gridHelper);
 
-const groundGeo = new THREE.PlaneGeometry(20, 20);
-const groundMat = new THREE.MeshStandardMaterial({
-  color: 0x020a14, roughness: 1, metalness: 0,
-  transparent: true, opacity: 0.6,
+/* ── Materials ───────────────────────────────────────── */
+const matPlatform = new THREE.MeshStandardMaterial({
+  color: 0x0d2035, metalness: 0.5, roughness: 0.6
 });
-const ground = new THREE.Mesh(groundGeo, groundMat);
-ground.rotation.x = -Math.PI / 2;
-ground.position.y = -1.5;
-ground.receiveShadow = true;
-scene.add(ground);
+const matWedge = new THREE.MeshStandardMaterial({
+  color: 0x00b4cc, metalness: 0.75, roughness: 0.22
+});
+const matWedgeEdge = new THREE.MeshStandardMaterial({
+  color: 0x00e6ff, metalness: 0.9, roughness: 0.1, emissive: 0x003344
+});
+const matBlock = new THREE.MeshStandardMaterial({
+  color: 0x1a3a5a, metalness: 0.45, roughness: 0.5
+});
 
-/* ── 6. Build wedge geometry ───────────────────────────── */
+/* ── Base Platform ───────────────────────────────────── */
+const platGeo  = new THREE.BoxGeometry(10, 0.35, 5);
+const platform = new THREE.Mesh(platGeo, matPlatform);
+platform.position.set(0, -PLATFORM_TOP, 0);
+platform.receiveShadow = true;
+platform.castShadow    = true;
+scene.add(platform);
 
-/**
- * Creates a wedge (triangular prism) mesh.
- * @param {number} halfAngleDeg  — wedge half-angle in degrees
- * @returns {THREE.Group}
- */
-function buildWedge(halfAngleDeg) {
-  const group = new THREE.Group();
+/* ── Build Wedge (triangular prism) ─────────────────── */
+function buildWedgeGroup(angleDeg) {
+  const group    = new THREE.Group();
+  const angleRad = THREE.MathUtils.degToRad(angleDeg);
+  const h        = WEDGE_L * Math.tan(angleRad);   // height at thick end
 
-  const angleRad = THREE.MathUtils.degToRad(halfAngleDeg);
-  const length   = 4.0;    // Z depth of the wedge
-  const height   = 1.5;    // max height at thick end
-  const rise     = Math.tan(angleRad) * length; // height gained over length
-
-  /* Triangular cross-section vertices (XY plane) */
+  /* Cross-section: thick end on LEFT (-X), thin tip on RIGHT (+X) */
   const shape = new THREE.Shape();
-  shape.moveTo(0,    0);
-  shape.lineTo(length, 0);
-  shape.lineTo(length, rise);
+  shape.moveTo(-WEDGE_L / 2, 0);        // thick-bottom-left
+  shape.lineTo( WEDGE_L / 2, 0);        // thin-bottom-right
+  shape.lineTo(-WEDGE_L / 2, h);        // thick-top-left
   shape.closePath();
 
-  const extrudeSettings = {
-    steps:        1,
-    depth:        height,
-    bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize:    0.06,
-    bevelSegments: 2,
-  };
-
-  const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-
-  // Cyan metallic material for wedge
-  const mat = new THREE.MeshStandardMaterial({
-    color:     0x00b4cc,
-    metalness: 0.7,
-    roughness: 0.25,
-    envMapIntensity: 1.0,
+  /* Main body */
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: WEDGE_D, bevelEnabled: true,
+    bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2
   });
+  geo.translate(0, 0, -WEDGE_D / 2);   // centre along Z
+  const body = new THREE.Mesh(geo, matWedge);
+  body.castShadow = body.receiveShadow = true;
+  group.add(body);
 
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.castShadow    = true;
-  mesh.receiveShadow = true;
-
-  // Center the wedge at origin
-  geo.computeBoundingBox();
-  const cx = (geo.boundingBox.max.x + geo.boundingBox.min.x) / 2;
-  const cz = (geo.boundingBox.max.z + geo.boundingBox.min.z) / 2;
-  mesh.position.set(-cx, -1.5, -cz);
-
-  group.add(mesh);
-
-  /* Wireframe overlay */
-  const wireGeo = new THREE.WireframeGeometry(geo);
-  const wireMat = new THREE.LineBasicMaterial({ color: 0x00e6ff, transparent: true, opacity: 0.15 });
-  const wire    = new THREE.LineSegments(wireGeo, wireMat);
-  wire.position.copy(mesh.position);
-  group.add(wire);
+  /* Thin highlight edge along the inclined face */
+  const edgePoints = [
+    new THREE.Vector3(-WEDGE_L / 2, h, -WEDGE_D / 2),
+    new THREE.Vector3( WEDGE_L / 2, 0, -WEDGE_D / 2),
+    new THREE.Vector3( WEDGE_L / 2, 0,  WEDGE_D / 2),
+    new THREE.Vector3(-WEDGE_L / 2, h,  WEDGE_D / 2),
+    new THREE.Vector3(-WEDGE_L / 2, h, -WEDGE_D / 2),
+  ];
+  const edgeGeo  = new THREE.BufferGeometry().setFromPoints(edgePoints);
+  const edgeLine = new THREE.Line(
+    edgeGeo,
+    new THREE.LineBasicMaterial({ color: 0x00e6ff, opacity: 0.6, transparent: true })
+  );
+  group.add(edgeLine);
 
   return group;
 }
 
-/**
- * Creates the block (load) that sits on top of the wedge.
- * @returns {THREE.Mesh}
- */
-function buildBlock() {
-  const geo = new THREE.BoxGeometry(1.8, 1.2, 2.8);
-  const mat = new THREE.MeshStandardMaterial({
-    color:     0x1a3a5a,
-    metalness: 0.5,
-    roughness: 0.4,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.castShadow    = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-/**
- * Creates an arrow helper to visualise a force vector.
- * @param {THREE.Vector3} dir
- * @param {THREE.Vector3} origin
- * @param {number} length
- * @param {number} color
- */
-function buildArrow(dir, origin, length, color) {
-  dir = dir.normalize();
-  return new THREE.ArrowHelper(dir, origin, length, color, 0.25, 0.15);
-}
-
-/* ── 7. Scene objects ──────────────────────────────────── */
-let wedgeGroup = buildWedge(state.angle);
-scene.add(wedgeGroup);
-
-const block = buildBlock();
-block.position.set(0, -0.2, 0);
+/* ── Block (load) ────────────────────────────────────── */
+const blockGeo  = new THREE.BoxGeometry(1.6, BLOCK_H, 2.8);
+const block     = new THREE.Mesh(blockGeo, matBlock);
+block.castShadow = block.receiveShadow = true;
 scene.add(block);
 
-// Input force arrow (horizontal, pointing right → into wedge)
-const inputArrow = buildArrow(
-  new THREE.Vector3(1, 0, 0),
-  new THREE.Vector3(-3.5, -0.2, 0),
-  2.0,
-  0x00e6ff
+/* Block edge highlight lines */
+const blockEdges = new THREE.LineSegments(
+  new THREE.EdgesGeometry(blockGeo),
+  new THREE.LineBasicMaterial({ color: 0x00e6ff, opacity: 0.35, transparent: true })
 );
-scene.add(inputArrow);
+block.add(blockEdges);
 
-// Output force arrow (vertical, pointing up → lifts block)
-const outputArrow = buildArrow(
-  new THREE.Vector3(0, 1, 0),
-  new THREE.Vector3(0, 0.6, 0),
-  1.0,
-  0xff9500
+/* ── Force arrows ────────────────────────────────────── */
+const arrowInput = new THREE.ArrowHelper(
+  new THREE.Vector3(1, 0, 0),   // direction → +X
+  new THREE.Vector3(-6, 0.5, 0),
+  2.0, 0x00e6ff, 0.3, 0.18
 );
-scene.add(outputArrow);
+scene.add(arrowInput);
 
-/* ── 8. Simple orbit / drag controls ──────────────────── */
-let isDragging  = false;
-let prevMouse   = { x: 0, y: 0 };
-let orbitTheta  = 0.6;   // horizontal angle (rad)
-let orbitPhi    = 0.5;   // vertical angle (rad)
-const orbitR    = 10;    // camera distance
+const arrowOutput = new THREE.ArrowHelper(
+  new THREE.Vector3(0, 1, 0),   // direction → +Y
+  new THREE.Vector3(0, 0, 0),
+  1.0, 0xff9500, 0.3, 0.18
+);
+scene.add(arrowOutput);
 
-function updateCameraFromOrbit() {
-  camera.position.x = orbitR * Math.sin(orbitPhi) * Math.sin(orbitTheta);
-  camera.position.y = orbitR * Math.cos(orbitPhi);
-  camera.position.z = orbitR * Math.sin(orbitPhi) * Math.cos(orbitTheta);
-  camera.lookAt(0, 0, 0);
+/* ── Initial wedge build ─────────────────────────────── */
+let wedgeGroup = buildWedgeGroup(S.angle);
+scene.add(wedgeGroup);
+
+/* ── Compute block Y from wedge push ─────────────────── */
+function blockYFromPush(push, angleDeg) {
+  const angleRad = THREE.MathUtils.degToRad(angleDeg);
+  const surfaceH = Math.tan(angleRad) * (WEDGE_L / 2 + push);
+  return PLATFORM_TOP + surfaceH + BLOCK_H / 2;
 }
-updateCameraFromOrbit();
 
-renderer.domElement.addEventListener('mousedown', e => {
-  isDragging = true;
-  prevMouse  = { x: e.clientX, y: e.clientY };
-});
-window.addEventListener('mouseup', () => { isDragging = false; });
-window.addEventListener('mousemove', e => {
-  if (!isDragging) return;
-  const dx = e.clientX - prevMouse.x;
-  const dy = e.clientY - prevMouse.y;
-  orbitTheta += dx * 0.006;
-  orbitPhi    = Math.max(0.1, Math.min(Math.PI - 0.1, orbitPhi + dy * 0.006));
-  prevMouse   = { x: e.clientX, y: e.clientY };
-  updateCameraFromOrbit();
-});
+/* Initialise block Y */
+let targetPush   = 0;
+let targetBlockY = blockYFromPush(0, S.angle);
+block.position.set(0, targetBlockY, 0);
+wedgeGroup.position.set(0, PLATFORM_TOP, 0);
 
-// Touch support
-renderer.domElement.addEventListener('touchstart', e => {
-  isDragging = true;
-  prevMouse  = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-}, { passive: true });
-window.addEventListener('touchend', () => { isDragging = false; });
-window.addEventListener('touchmove', e => {
-  if (!isDragging) return;
-  const dx = e.touches[0].clientX - prevMouse.x;
-  const dy = e.touches[0].clientY - prevMouse.y;
-  orbitTheta += dx * 0.006;
-  orbitPhi    = Math.max(0.1, Math.min(Math.PI - 0.1, orbitPhi + dy * 0.006));
-  prevMouse   = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  updateCameraFromOrbit();
-}, { passive: true });
-
-// Scroll to zoom
-renderer.domElement.addEventListener('wheel', e => {
-  // zoom handled by preventing page scroll on viewer
-  e.preventDefault();
-}, { passive: false });
-
-/* ── 9. Wedge mechanics formulas ───────────────────────── */
-
-/**
- * Mechanical Advantage of a wedge (ideal, no friction):
- *   MA_ideal = 1 / (2 * tan(α))
- * With friction (friction angle φ = arctan(μ)):
- *   MA_actual = cos(φ) / (2 * sin(α + φ))
- * Efficiency η = MA_actual / MA_ideal
- */
+/* ── Physics formulas ────────────────────────────────── */
 function computeMechanics(P, alphaDeg, mu) {
-  const alpha  = THREE.MathUtils.degToRad(alphaDeg);
-  const phi    = Math.atan(mu);                          // friction angle
-
-  const MA_ideal  = 1 / (2 * Math.tan(alpha));
-  const MA_actual = Math.cos(phi) / (2 * Math.sin(alpha + phi));
-  const eta       = (MA_actual / MA_ideal) * 100;        // %
-  const Q         = P * MA_actual;                       // output force N
-
+  const alpha   = THREE.MathUtils.degToRad(alphaDeg);
+  const MA      = 1 / Math.tan(alpha);            // ideal MA
+  const phi     = Math.atan(mu);                   // friction angle
+  const MA_real = Math.cos(phi) / (2 * Math.sin(alpha + phi));
+  const Q       = P * MA_real;
+  const eff     = (MA_real / MA) * 100;
   return {
-    MA_actual: Math.max(0, MA_actual),
-    Q:         Math.max(0, Q),
-    eta:       Math.min(100, Math.max(0, eta)),
+    MA:  Math.max(0, MA_real),
+    Q:   Math.max(0, Q),
+    eff: Math.min(100, Math.max(0, eff))
   };
 }
 
-/* ── 10. UI helpers ────────────────────────────────────── */
-
-/** Update slider fill (CSS custom property --progress) */
-function setSliderProgress(slider) {
-  const pct = ((slider.value - slider.min) / (slider.max - slider.min)) * 100;
-  slider.style.setProperty('--progress', pct + '%');
+/* ── Slider fill helper ──────────────────────────────── */
+function updateSliderFill(sl) {
+  const pct = ((sl.value - sl.min) / (sl.max - sl.min)) * 100;
+  sl.style.setProperty('--p', pct + '%');
 }
 
-/** Refresh all displayed metrics */
-function refreshMetrics() {
-  const { MA_actual, Q, eta } = computeMechanics(state.force, state.angle, state.friction);
-
-  metricMA.textContent     = MA_actual.toFixed(2);
-  metricOutput.textContent = Q.toFixed(1) + ' N';
-  metricEff.textContent    = eta.toFixed(1) + ' %';
-
-  maValue.textContent      = MA_actual.toFixed(2);
-  overlayForce.textContent = `P = ${state.force} N`;
-  overlayAngle.textContent = `α = ${state.angle}°`;
+/* ── Refresh UI ──────────────────────────────────────── */
+function refreshUI() {
+  const { MA, Q, eff } = computeMechanics(S.force, S.angle, S.mu);
+  dispForce.textContent = S.force + ' N';
+  dispAngle.textContent = S.angle + '°';
+  dispMu.textContent    = S.mu.toFixed(2);
+  mP.textContent   = S.force + ' N';
+  mA.textContent   = S.angle + '°';
+  mMA.textContent  = MA.toFixed(2);
+  mQ.textContent   = Q.toFixed(1) + ' N';
+  mEff.textContent = eff.toFixed(1) + ' %';
 }
 
-/* ── 11. Slider event handlers ─────────────────────────── */
-
-// Target X position for wedge travel (driven by force slider)
-let targetWedgeX  = 0;
-// Target Y position for block lift (driven by force + angle)
-let targetBlockY  = -0.2;
-
-function onForceChange() {
-  state.force       = parseFloat(forceSlider.value);
-  forceDisplay.textContent = state.force + ' N';
-  setSliderProgress(forceSlider);
-
-  // Map force 0–100 N → wedge moves 0 → -3 units along X (pushes in)
-  targetWedgeX = -(state.force / 100) * 3.0;
-
-  // Block rises proportionally to wedge displacement × tan(α)
-  const rise = Math.abs(targetWedgeX) * Math.tan(THREE.MathUtils.degToRad(state.angle));
-  targetBlockY = -0.2 + rise;
-
-  // Scale output arrow length
-  const { Q } = computeMechanics(state.force, state.angle, state.friction);
-  const arrowLen = 0.5 + (Q / 50) * 2.5;
-  outputArrow.setLength(Math.min(arrowLen, 4.0), 0.25, 0.15);
-
-  refreshMetrics();
-}
-
-function onAngleChange() {
-  state.angle = parseInt(angleSlider.value, 10);
-  angleDisplay.textContent = state.angle + '°';
-  setSliderProgress(angleSlider);
-
-  // Rebuild wedge geometry with new angle
+/* ── Rebuild wedge when angle changes ────────────────── */
+function rebuildWedge() {
   scene.remove(wedgeGroup);
-  wedgeGroup = buildWedge(state.angle);
+  wedgeGroup = buildWedgeGroup(S.angle);
+  wedgeGroup.position.set(targetPush, PLATFORM_TOP, 0);
   scene.add(wedgeGroup);
-
-  // Recalculate block height for current wedge position
-  const rise   = Math.abs(targetWedgeX) * Math.tan(THREE.MathUtils.degToRad(state.angle));
-  targetBlockY = -0.2 + rise;
-
-  refreshMetrics();
+  targetBlockY = blockYFromPush(targetPush, S.angle);
 }
 
-function onFrictionChange() {
-  state.friction = parseFloat(frictionSlider.value);
-  frictionDisplay.textContent = state.friction.toFixed(2);
-  setSliderProgress(frictionSlider);
-  refreshMetrics();
-}
-
-forceSlider.addEventListener('input',    onForceChange);
-angleSlider.addEventListener('input',    onAngleChange);
-frictionSlider.addEventListener('input', onFrictionChange);
-
-// Initialise slider progress fill on load
-[forceSlider, angleSlider, frictionSlider].forEach(setSliderProgress);
-refreshMetrics();
-
-/* ── 12. Responsive resize ─────────────────────────────── */
-window.addEventListener('resize', () => {
-  const w = viewerEl.clientWidth;
-  const h = viewerEl.clientHeight;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
+/* ── Slider events ───────────────────────────────────── */
+slForce.addEventListener('input', () => {
+  S.force = parseInt(slForce.value, 10);
+  updateSliderFill(slForce);
+  targetPush   = (S.force / 100) * MAX_PUSH;
+  targetBlockY = blockYFromPush(targetPush, S.angle);
+  refreshUI();
 });
 
-/* ── 13. Smooth animation loop ─────────────────────────── */
+slAngle.addEventListener('input', () => {
+  S.angle = parseInt(slAngle.value, 10);
+  updateSliderFill(slAngle);
+  rebuildWedge();
+  refreshUI();
+});
+
+slMu.addEventListener('input', () => {
+  S.mu = parseFloat(slMu.value);
+  updateSliderFill(slMu);
+  refreshUI();
+});
+
+btnReset.addEventListener('click', () => {
+  S.force = 0; S.angle = 15; S.mu = 0.10;
+  slForce.value = 0; slAngle.value = 15; slMu.value = 0.10;
+  [slForce, slAngle, slMu].forEach(updateSliderFill);
+  targetPush   = 0;
+  targetBlockY = blockYFromPush(0, 15);
+  rebuildWedge();
+  refreshUI();
+});
+
+/* Initialise fills & metrics */
+[slForce, slAngle, slMu].forEach(updateSliderFill);
+refreshUI();
+
+/* ── Responsive resize ───────────────────────────────── */
+let _prevMobile = isMobile();
+
+window.addEventListener('resize', () => {
+  /* Use rAF to wait for CSS layout to finish repainting */
+  requestAnimationFrame(() => {
+    const w = viewerEl.clientWidth;
+    const h = viewerEl.clientHeight;
+    if (!w || !h) return;
+
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+
+    /* If breakpoint crossed, reset camera and controls */
+    const nowMobile = isMobile();
+    if (nowMobile !== _prevMobile) {
+      _prevMobile = nowMobile;
+      setCameraForViewport();
+      controls.minDistance  = nowMobile ? 5 : 4;
+      controls.maxDistance  = nowMobile ? 18 : 25;
+      controls.zoomSpeed    = nowMobile ? 0.5 : 1.0;
+      controls.rotateSpeed  = nowMobile ? 0.6 : 1.0;
+      controls.target.set(0, 1, 0);
+      controls.update();
+    }
+  });
+});
+
+/* ── Animation loop ──────────────────────────────────── */
 const clock = new THREE.Clock();
+const LERP  = 0.09;  // smoothing factor
 
 function animate() {
   requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
 
-  const t   = clock.getElapsedTime();
-  const dt  = clock.getDelta();           // ≈ time since last frame
+  /* Smooth wedge slide (X) */
+  wedgeGroup.position.x += (targetPush - wedgeGroup.position.x) * LERP;
 
-  // ── Smooth lerp: wedge slides in / block rises ──
-  const lerpFactor = 1 - Math.pow(0.05, 0.016 / 0.016); // ~smooth 60 fps
-  wedgeGroup.position.x += (targetWedgeX - wedgeGroup.position.x) * 0.08;
-  block.position.y       += (targetBlockY  - block.position.y)      * 0.08;
+  /* Smooth block rise (Y) */
+  block.position.y += (targetBlockY - block.position.y) * LERP;
 
-  // ── Gentle idle oscillation when force = 0 ──
-  if (state.force === 0) {
-    wedgeGroup.rotation.y = Math.sin(t * 0.4) * 0.06;
-    block.rotation.y      = Math.sin(t * 0.4 + 0.5) * 0.04;
+  /* Align arrow origins */
+  arrowInput.position.set(wedgeGroup.position.x - 5.2, PLATFORM_TOP + 0.3, 0);
+  const inputLen = 0.6 + (S.force / 100) * 2.2;
+  arrowInput.setLength(inputLen, 0.3, 0.18);
+
+  arrowOutput.position.set(0, block.position.y - BLOCK_H / 2, 0);
+  const { Q } = computeMechanics(S.force, S.angle, S.mu);
+  const outLen = 0.4 + Math.min(Q / 40, 1) * 2.5;
+  arrowOutput.setLength(outLen, 0.3, 0.18);
+
+  /* Idle slow rotation when no force applied */
+  if (S.force === 0) {
+    wedgeGroup.rotation.y = Math.sin(t * 0.35) * 0.05;
   } else {
-    // Stop idle rotation when actively driving
-    wedgeGroup.rotation.y += (0 - wedgeGroup.rotation.y) * 0.1;
-    block.rotation.y       += (0 - block.rotation.y)      * 0.1;
+    wedgeGroup.rotation.y *= 0.92;
   }
 
-  // ── Rim light subtle pulse ──
-  rimLight.intensity = 1.0 + 0.3 * Math.sin(t * 1.5);
+  /* Rim light pulse */
+  rimLight.intensity = 1.8 + 0.5 * Math.sin(t * 1.8);
 
-  // ── Input arrow scales with force ──
-  const arrowScale = 0.5 + (state.force / 100) * 1.5;
-  inputArrow.setLength(arrowScale * 2.0, 0.25, 0.15);
-
+  controls.update();
   renderer.render(scene, camera);
 }
 
