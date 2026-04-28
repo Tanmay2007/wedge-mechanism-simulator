@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="WedgeSim v1.0 — Premium 3D Interactive Wedge Mechanism Simulator using Three.js" />
+  <title>WedgeSim v1.0 — Wedge Mechanism Simulator</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Three.js r128 -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <!-- OrbitControls -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- ══ TOP HEADER ══════════════════════════════════════ -->
+  <header class="site-header">
+    <div class="header-logo">
+      <div class="logo-icon-wrap">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+          <polygon points="2,26 26,26 26,6" fill="none" stroke="#00e6ff" stroke-width="2" stroke-linejoin="round"/>
+          <polygon points="2,26 26,26 26,6" fill="rgba(0,230,255,0.08)"/>
+        </svg>
+      </div>
+      <div>
+        <div class="logo-title">WedgeSim <span class="logo-ver">v1.0</span></div>
+        <div class="logo-sub">3D Interactive Wedge Mechanism Simulator</div>
+      </div>
+    </div>
+    <div class="header-status">
+      <span class="status-dot"></span>
+      <span class="status-text">Simulation Active</span>
+    </div>
+  </header>
+
+  <!-- ══ MAIN 2-COLUMN LAYOUT ═══════════════════════════ -->
+  <div class="app-body">
+
+    <!-- ── LEFT: Control Panel ──────────────────────── -->
+    <aside class="left-panel">
+
+      <!-- Panel Title -->
+      <div class="panel-heading">
+        <span class="panel-icon">⚙️</span>
+        <span class="panel-title">Parameters</span>
+      </div>
+
+      <!-- Slider 1: Input Force -->
+      <div class="ctrl-card">
+        <div class="ctrl-top">
+          <div class="ctrl-info">
+            <span class="ctrl-name">Input Force</span>
+            <span class="ctrl-sym">(P)</span>
+          </div>
+          <div class="ctrl-val-badge" id="disp-force">0 N</div>
+        </div>
+        <input type="range" class="sim-slider" id="sl-force"
+               min="0" max="100" value="0" step="1" />
+        <div class="tick-row">
+          <span>0</span><span>25</span><span>50</span><span>75</span><span>100 N</span>
+        </div>
+      </div>
+
+      <!-- Slider 2: Wedge Half-Angle -->
+      <div class="ctrl-card">
+        <div class="ctrl-top">
+          <div class="ctrl-info">
+            <span class="ctrl-name">Wedge Half-Angle</span>
+            <span class="ctrl-sym">(α)</span>
+          </div>
+          <div class="ctrl-val-badge" id="disp-angle">15°</div>
+        </div>
+        <input type="range" class="sim-slider" id="sl-angle"
+               min="5" max="45" value="15" step="1" />
+        <div class="tick-row">
+          <span>5°</span><span>15°</span><span>25°</span><span>35°</span><span>45°</span>
+        </div>
+      </div>
+
+      <!-- Slider 3: Friction Coefficient -->
+      <div class="ctrl-card">
+        <div class="ctrl-top">
+          <div class="ctrl-info">
+            <span class="ctrl-name">Friction Coefficient</span>
+            <span class="ctrl-sym">(μ)</span>
+          </div>
+          <div class="ctrl-val-badge" id="disp-mu">0.10</div>
+        </div>
+        <input type="range" class="sim-slider" id="sl-mu"
+               min="0" max="0.5" value="0.1" step="0.01" />
+        <div class="tick-row">
+          <span>0.00</span><span>0.13</span><span>0.25</span><span>0.38</span><span>0.50</span>
+        </div>
+      </div>
+
+      <!-- Reset Button -->
+      <button class="reset-btn" id="btn-reset">↺ Reset Simulation</button>
+
+      <!-- Mechanics Info Box -->
+      <div class="info-box">
+        <div class="info-box-title">How it works</div>
+        <p>A wedge converts horizontal <strong>input force (P)</strong> into a vertical <strong>output force (Q)</strong> via the inclined plane. The shallower the angle, the greater the mechanical advantage.</p>
+      </div>
+
+    </aside>
+
+    <!-- ── RIGHT: Viewer + Metrics ───────────────────── -->
+    <main class="right-panel">
+
+      <!-- 3D Viewer -->
+      <div class="viewer-wrap">
+        <div class="viewer-badge-row">
+          <span class="live-badge">● LIVE 3D</span>
+          <span class="viewer-hint">Drag to rotate · Scroll to zoom</span>
+        </div>
+        <div id="viewer"></div>
+      </div>
+
+      <!-- Live Metrics Strip -->
+      <div class="metrics-strip">
+        <div class="metric-item">
+          <span class="m-label">Input Force</span>
+          <span class="m-value" id="m-P">0 N</span>
+        </div>
+        <div class="metric-divider"></div>
+        <div class="metric-item">
+          <span class="m-label">Wedge Angle</span>
+          <span class="m-value" id="m-alpha">15°</span>
+        </div>
+        <div class="metric-divider"></div>
+        <div class="metric-item">
+          <span class="m-label">Mech. Advantage</span>
+          <span class="m-value accent" id="m-MA">3.73</span>
+        </div>
+        <div class="metric-divider"></div>
+        <div class="metric-item">
+          <span class="m-label">Output Force</span>
+          <span class="m-value accent" id="m-Q">0 N</span>
+        </div>
+        <div class="metric-divider"></div>
+        <div class="metric-item">
+          <span class="m-label">Efficiency</span>
+          <span class="m-value" id="m-eff">78.5 %</span>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <script src="js/script.js"></script>
+</body>
+</html>
